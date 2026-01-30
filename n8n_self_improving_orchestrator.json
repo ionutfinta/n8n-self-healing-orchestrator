@@ -65,14 +65,14 @@
       "position": [450, 100],
       "parameters": {
         "method": "GET",
-        "url": "=https://mockapi.io/test/workflows/{{ $json.workflowId }}/version/{{ $json.version }}",
+        "url": "={{ $env.WORKFLOW_STORAGE_API }}/workflows/{{ $json.workflowId }}/version/{{ $json.version }}",
         "authentication": "none",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "Authorization",
-              "value": "Bearer test123"
+              "value": "Bearer {{ $env.WORKFLOW_API_KEY }}"
             }
           ]
         }
@@ -102,7 +102,7 @@
       "position": [850, 50],
       "parameters": {
         "method": "POST",
-        "url": "=https://vvtw.app.n8n.cloud/webhook/{{ $('Extract & Validate Request').item.json.workflowId }}",
+        "url": "={{ $env.N8N_INSTANCE }}/webhook/{{ $('Extract & Validate Request').item.json.workflowId }}",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { data: $('Extract & Validate Request').item.json.taskData, executionId: $('Extract & Validate Request').item.json.executionId } }}"
@@ -174,7 +174,7 @@
       "position": [1250, 50],
       "parameters": {
         "method": "POST",
-        "url": "=https://mockapi.io/test/executions/log",
+        "url": "={{ $env.WORKFLOW_STORAGE_API }}/executions/log",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { executionId: $json.executionId, workflowId: $json.workflowId, version: $json.version, status: $json.status, timestamp: $json.timestamp, result: $json.executionResult, errorMessage: $json.errorMessage } }}",
@@ -245,7 +245,7 @@
       "position": [1850, 50],
       "parameters": {
         "method": "POST",
-        "url": "=https://api.openai.com/v1/chat/completions",
+        "url": "={{ $env.LLM_API_ENDPOINT }}/v1/chat/completions",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { model: 'gpt-4-turbo', messages: [{ role: 'system', content: 'You are an expert n8n workflow optimization agent. Analyze workflow failures and provide actionable diagnosis.' }, { role: 'user', content: 'Workflow: ' + $('Analyze Execution Result').item.json.workflowId + '\\nVersion: ' + $('Analyze Execution Result').item.json.version + '\\nError: ' + $('Analyze Execution Result').item.json.errorMessage + '\\n\\nProvide: 1) Root cause 2) Specific fixes 3) New version number' }], temperature: 0.3, max_tokens: 1500 } }}",
@@ -254,7 +254,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "Bearer sk-test"
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
             }
           ]
         },
@@ -293,7 +293,7 @@
       "position": [2250, 50],
       "parameters": {
         "method": "POST",
-        "url": "=https://api.openai.com/v1/chat/completions",
+        "url": "={{ $env.LLM_API_ENDPOINT }}/v1/chat/completions",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { model: 'gpt-4-turbo', messages: [{ role: 'system', content: 'You are a n8n workflow generator. Generate ONLY valid n8n workflow JSON. No markdown, no explanations.' }, { role: 'user', content: 'Analysis: ' + $json.llmAnalysis + '\\n\\nGenerate improved n8n workflow JSON for: ' + $('Analyze Execution Result').item.json.workflowId + '\\nStructure: {\"name\": \"...\", \"nodes\": [...], \"connections\": {...}}' }], temperature: 0.1, max_tokens: 4000 } }}",
@@ -302,7 +302,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "Bearer sk-test"
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
             }
           ]
         },
@@ -374,7 +374,7 @@
       "position": [3050, 0],
       "parameters": {
         "method": "POST",
-        "url": "=https://mockapi.io/test/workflows/{{ $('Validate & Parse Workflow').item.json.workflowId }}/versions",
+        "url": "={{ $env.WORKFLOW_STORAGE_API }}/workflows/{{ $('Validate & Parse Workflow').item.json.workflowId }}/versions",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ $json.workflowPayload }}",
@@ -390,7 +390,7 @@
       "position": [3250, 0],
       "parameters": {
         "method": "POST",
-        "url": "=https://vvtw.app.n8n.cloud/webhook/{{ $('Validate & Parse Workflow').item.json.workflowId }}",
+        "url": "={{ $env.N8N_INSTANCE }}/webhook/{{ $('Validate & Parse Workflow').item.json.workflowId }}",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { data: $('Extract & Validate Request').item.json.taskData, executionId: $('Validate & Parse Workflow').item.json.executionId + '-canary', isCanary: true } }}",
@@ -429,7 +429,7 @@
       "position": [3650, -50],
       "parameters": {
         "method": "PUT",
-        "url": "=https://mockapi.io/test/workflows/{{ $('Validate & Parse Workflow').item.json.workflowId }}/promote",
+        "url": "={{ $env.WORKFLOW_STORAGE_API }}/workflows/{{ $('Validate & Parse Workflow').item.json.workflowId }}/promote",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { version: $('Validate & Parse Workflow').item.json.newVersion, status: 'active' } }}",
@@ -445,7 +445,7 @@
       "position": [3850, -50],
       "parameters": {
         "method": "POST",
-        "url": "=https://mockapi.io/test/improvements/log",
+        "url": "={{ $env.WORKFLOW_STORAGE_API }}/improvements/log",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { workflowId: $('Validate & Parse Workflow').item.json.workflowId, fromVersion: $('Validate & Parse Workflow').item.json.previousVersion, toVersion: $('Validate & Parse Workflow').item.json.newVersion, timestamp: $now.toISO(), triggeringExecutionId: $('Validate & Parse Workflow').item.json.executionId, status: 'promoted_to_production', analysis: $('Validate & Parse Workflow').item.json.llmAnalysis, improvementAttempt: $('Extract & Validate Request').item.json.improvementAttempts + 1 } }}",
@@ -471,7 +471,7 @@
       "position": [3650, 50],
       "parameters": {
         "method": "POST",
-        "url": "=https://mockapi.io/test/improvements/log",
+        "url": "={{ $env.WORKFLOW_STORAGE_API }}/improvements/log",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { workflowId: $('Validate & Parse Workflow').item.json.workflowId, fromVersion: $('Validate & Parse Workflow').item.json.previousVersion, proposedVersion: $('Validate & Parse Workflow').item.json.newVersion, timestamp: $now.toISO(), triggeringExecutionId: $('Validate & Parse Workflow').item.json.executionId, status: 'canary_failed_rollback', canaryError: $json.error || $json.message || 'Canary test returned error', improvementAttempt: $('Extract & Validate Request').item.json.improvementAttempts + 1 } }}",
