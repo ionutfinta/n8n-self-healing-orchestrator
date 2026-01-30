@@ -1,0 +1,583 @@
+{
+  "name": "AI-Driven Self-Improving Workflow Orchestrator",
+  "description": "Meta-learning system with error handling, validation, and safety limits. Executes workflows, monitors performance, auto-generates improvements via LLM, and manages versioned deployments.",
+  "active": true,
+  "nodes": [
+    {
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [50, 100],
+      "webhookId": "workflow-executor",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "execute-workflow",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "name": "Extract & Validate Request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [250, 100],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "workflowId",
+              "value": "={{ $json.workflowId || 'default_workflow' }}",
+              "type": "string"
+            },
+            {
+              "name": "taskData",
+              "value": "={{ $json.data }}",
+              "type": "object"
+            },
+            {
+              "name": "executionId",
+              "value": "={{ $now.toISO() }}-{{ $runIndex }}",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "value": "={{ $json.version || 'latest' }}",
+              "type": "string"
+            },
+            {
+              "name": "improvementAttempts",
+              "value": "={{ $json.improvementAttempts || 0 }}",
+              "type": "number"
+            },
+            {
+              "name": "maxImprovements",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Fetch Workflow Version",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [450, 100],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://mockapi.io/test/workflows/{{ $json.workflowId }}/version/{{ $json.version }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer test123"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Check Workflow Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [650, 100],
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.statusCode }}",
+              "operation": "equal",
+              "value2": 200
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Execute Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [850, 50],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://vvtw.app.n8n.cloud/webhook/{{ $('Extract & Validate Request').item.json.workflowId }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { data: $('Extract & Validate Request').item.json.taskData, executionId: $('Extract & Validate Request').item.json.executionId } }}"
+      }
+    },
+    {
+      "name": "Workflow Not Found Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [850, 150],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'Workflow not found', workflowId: $('Extract & Validate Request').item.json.workflowId, version: $('Extract & Validate Request').item.json.version } }}",
+        "responseCode": 404
+      }
+    },
+    {
+      "name": "Analyze Execution Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [1050, 50],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "executionResult",
+              "value": "={{ $json }}",
+              "type": "object"
+            },
+            {
+              "name": "status",
+              "value": "={{ $json.statusCode >= 200 && $json.statusCode < 300 ? 'success' : 'failure' }}",
+              "type": "string"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "name": "errorMessage",
+              "value": "={{ $json.error || $json.body?.error || $json.message || 'Unknown error' }}",
+              "type": "string"
+            },
+            {
+              "name": "workflowId",
+              "value": "={{ $('Extract & Validate Request').item.json.workflowId }}",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "value": "={{ $('Extract & Validate Request').item.json.version }}",
+              "type": "string"
+            },
+            {
+              "name": "executionId",
+              "value": "={{ $('Extract & Validate Request').item.json.executionId }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Log Execution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1250, 50],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://mockapi.io/test/executions/log",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: $json.executionId, workflowId: $json.workflowId, version: $json.version, status: $json.status, timestamp: $json.timestamp, result: $json.executionResult, errorMessage: $json.errorMessage } }}",
+        "options": {
+          "timeout": 5000
+        }
+      }
+    },
+    {
+      "name": "Check Status",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 50],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.status }}",
+              "operation": "equals",
+              "value2": "success"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1650, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, executionId: $json.executionId, workflowId: $json.workflowId, version: $json.version, result: $json.executionResult.body } }}"
+      }
+    },
+    {
+      "name": "Check Improvement Limit",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1650, 100],
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $('Extract & Validate Request').item.json.improvementAttempts }}",
+              "operation": "smaller",
+              "value2": "={{ $('Extract & Validate Request').item.json.maxImprovements }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Max Improvements Reached",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1850, 150],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, executionId: $('Analyze Execution Result').item.json.executionId, workflowId: $('Analyze Execution Result').item.json.workflowId, error: $('Analyze Execution Result').item.json.errorMessage, message: 'Maximum improvement attempts reached. Manual intervention required.', improvementAttempts: $('Extract & Validate Request').item.json.improvementAttempts } }}",
+        "responseCode": 500
+      }
+    },
+    {
+      "name": "LLM Diagnosis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1850, 50],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.openai.com/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gpt-4-turbo', messages: [{ role: 'system', content: 'You are an expert n8n workflow optimization agent. Analyze workflow failures and provide actionable diagnosis.' }, { role: 'user', content: 'Workflow: ' + $('Analyze Execution Result').item.json.workflowId + '\\nVersion: ' + $('Analyze Execution Result').item.json.version + '\\nError: ' + $('Analyze Execution Result').item.json.errorMessage + '\\n\\nProvide: 1) Root cause 2) Specific fixes 3) New version number' }], temperature: 0.3, max_tokens: 1500 } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer sk-test"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "name": "Parse Analysis",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [2050, 50],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "llmAnalysis",
+              "value": "={{ $json.choices[0].message.content }}",
+              "type": "string"
+            },
+            {
+              "name": "analysisTimestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Generate Improved Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [2250, 50],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.openai.com/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gpt-4-turbo', messages: [{ role: 'system', content: 'You are a n8n workflow generator. Generate ONLY valid n8n workflow JSON. No markdown, no explanations.' }, { role: 'user', content: 'Analysis: ' + $json.llmAnalysis + '\\n\\nGenerate improved n8n workflow JSON for: ' + $('Analyze Execution Result').item.json.workflowId + '\\nStructure: {\"name\": \"...\", \"nodes\": [...], \"connections\": {...}}' }], temperature: 0.1, max_tokens: 4000 } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer sk-test"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      }
+    },
+    {
+      "name": "Validate & Parse Workflow",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2450, 50],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Validate and parse LLM-generated workflow JSON\nconst llmResponse = $input.item.json.choices[0].message.content;\nconst prevData = $('Parse Analysis').item.json;\nconst execData = $('Analyze Execution Result').item.json;\n\ntry {\n  // Extract JSON from potential markdown code blocks\n  let jsonStr = llmResponse.trim();\n  if (jsonStr.includes('```json')) {\n    jsonStr = jsonStr.split('```json')[1].split('```')[0].trim();\n  } else if (jsonStr.includes('```')) {\n    jsonStr = jsonStr.split('```')[1].split('```')[0].trim();\n  }\n  \n  // Parse and validate\n  const workflow = JSON.parse(jsonStr);\n  \n  // Basic validation\n  if (!workflow.name || !workflow.nodes || !Array.isArray(workflow.nodes)) {\n    throw new Error('Invalid workflow structure: missing name or nodes array');\n  }\n  \n  if (workflow.nodes.length === 0) {\n    throw new Error('Workflow must contain at least one node');\n  }\n  \n  // Calculate new version\n  const currentVersion = parseFloat(execData.version === 'latest' ? '1.0' : execData.version);\n  const newVersion = (currentVersion + 0.1).toFixed(1);\n  \n  return {\n    json: {\n      generatedWorkflow: workflow,\n      newVersion: newVersion,\n      validationStatus: 'success',\n      llmAnalysis: prevData.llmAnalysis,\n      workflowId: execData.workflowId,\n      previousVersion: execData.version,\n      executionId: execData.executionId\n    }\n  };\n  \n} catch (error) {\n  return {\n    json: {\n      validationStatus: 'failed',\n      validationError: error.message,\n      llmResponse: llmResponse,\n      workflowId: execData.workflowId\n    }\n  };\n}"
+      }
+    },
+    {
+      "name": "Check Validation",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2650, 50],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.validationStatus }}",
+              "operation": "equals",
+              "value2": "success"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Validation Failed Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2850, 100],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: 'LLM generated invalid workflow JSON', validationError: $json.validationError, workflowId: $json.workflowId } }}",
+        "responseCode": 500
+      }
+    },
+    {
+      "name": "Prepare Version Metadata",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [2850, 0],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "workflowPayload",
+              "value": "={{ Object.assign({}, $json.generatedWorkflow, { metadata: { version: $json.newVersion, createdFrom: $json.previousVersion, createdAt: $now.toISO(), previousExecutionId: $json.executionId, improvementReason: 'automated_llm_improvement', llmAnalysis: $json.llmAnalysis, improvementAttempt: $('Extract & Validate Request').item.json.improvementAttempts + 1 } }) }}",
+              "type": "object"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Store New Version",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [3050, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://mockapi.io/test/workflows/{{ $('Validate & Parse Workflow').item.json.workflowId }}/versions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.workflowPayload }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "name": "Canary Test",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [3250, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://vvtw.app.n8n.cloud/webhook/{{ $('Validate & Parse Workflow').item.json.workflowId }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { data: $('Extract & Validate Request').item.json.taskData, executionId: $('Validate & Parse Workflow').item.json.executionId + '-canary', isCanary: true } }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "name": "Evaluate Canary",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3450, 0],
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.statusCode }}",
+              "operation": "largerEqual",
+              "value2": 200
+            },
+            {
+              "value1": "={{ $json.statusCode }}",
+              "operation": "smallerEqual",
+              "value2": 299
+            }
+          ]
+        },
+        "combineOperation": "all"
+      }
+    },
+    {
+      "name": "Promote to Production",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [3650, -50],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://mockapi.io/test/workflows/{{ $('Validate & Parse Workflow').item.json.workflowId }}/promote",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { version: $('Validate & Parse Workflow').item.json.newVersion, status: 'active' } }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "name": "Log Promotion Success",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [3850, -50],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://mockapi.io/test/improvements/log",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { workflowId: $('Validate & Parse Workflow').item.json.workflowId, fromVersion: $('Validate & Parse Workflow').item.json.previousVersion, toVersion: $('Validate & Parse Workflow').item.json.newVersion, timestamp: $now.toISO(), triggeringExecutionId: $('Validate & Parse Workflow').item.json.executionId, status: 'promoted_to_production', analysis: $('Validate & Parse Workflow').item.json.llmAnalysis, improvementAttempt: $('Extract & Validate Request').item.json.improvementAttempts + 1 } }}",
+        "options": {
+          "timeout": 5000
+        }
+      }
+    },
+    {
+      "name": "Improvement Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [4050, -50],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, originalExecutionId: $('Validate & Parse Workflow').item.json.executionId, workflowId: $('Validate & Parse Workflow').item.json.workflowId, message: 'Workflow failed but auto-improvement succeeded', improvement: { fromVersion: $('Validate & Parse Workflow').item.json.previousVersion, toVersion: $('Validate & Parse Workflow').item.json.newVersion, status: 'promoted', canaryPassed: true } } }}"
+      }
+    },
+    {
+      "name": "Log Canary Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [3650, 50],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://mockapi.io/test/improvements/log",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { workflowId: $('Validate & Parse Workflow').item.json.workflowId, fromVersion: $('Validate & Parse Workflow').item.json.previousVersion, proposedVersion: $('Validate & Parse Workflow').item.json.newVersion, timestamp: $now.toISO(), triggeringExecutionId: $('Validate & Parse Workflow').item.json.executionId, status: 'canary_failed_rollback', canaryError: $json.error || $json.message || 'Canary test returned error', improvementAttempt: $('Extract & Validate Request').item.json.improvementAttempts + 1 } }}",
+        "options": {
+          "timeout": 5000
+        }
+      }
+    },
+    {
+      "name": "Canary Failed Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [3850, 50],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, originalExecutionId: $('Validate & Parse Workflow').item.json.executionId, workflowId: $('Validate & Parse Workflow').item.json.workflowId, error: $('Analyze Execution Result').item.json.errorMessage, message: 'Workflow failed and auto-improvement canary test also failed', improvement: { proposedVersion: $('Validate & Parse Workflow').item.json.newVersion, status: 'rejected', canaryPassed: false }, improvementAttempts: $('Extract & Validate Request').item.json.improvementAttempts + 1 } }}",
+        "responseCode": 500
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "Extract & Validate Request", "type": "main", "index": 0 }]]
+    },
+    "Extract & Validate Request": {
+      "main": [[{ "node": "Fetch Workflow Version", "type": "main", "index": 0 }]]
+    },
+    "Fetch Workflow Version": {
+      "main": [[{ "node": "Check Workflow Exists", "type": "main", "index": 0 }]]
+    },
+    "Check Workflow Exists": {
+      "main": [
+        [{ "node": "Execute Workflow", "type": "main", "index": 0 }],
+        [{ "node": "Workflow Not Found Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Execute Workflow": {
+      "main": [[{ "node": "Analyze Execution Result", "type": "main", "index": 0 }]]
+    },
+    "Analyze Execution Result": {
+      "main": [[{ "node": "Log Execution", "type": "main", "index": 0 }]]
+    },
+    "Log Execution": {
+      "main": [[{ "node": "Check Status", "type": "main", "index": 0 }]]
+    },
+    "Check Status": {
+      "main": [
+        [{ "node": "Success Response", "type": "main", "index": 0 }],
+        [{ "node": "Check Improvement Limit", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Improvement Limit": {
+      "main": [
+        [{ "node": "LLM Diagnosis", "type": "main", "index": 0 }],
+        [{ "node": "Max Improvements Reached", "type": "main", "index": 0 }]
+      ]
+    },
+    "LLM Diagnosis": {
+      "main": [[{ "node": "Parse Analysis", "type": "main", "index": 0 }]]
+    },
+    "Parse Analysis": {
+      "main": [[{ "node": "Generate Improved Workflow", "type": "main", "index": 0 }]]
+    },
+    "Generate Improved Workflow": {
+      "main": [[{ "node": "Validate & Parse Workflow", "type": "main", "index": 0 }]]
+    },
+    "Validate & Parse Workflow": {
+      "main": [[{ "node": "Check Validation", "type": "main", "index": 0 }]]
+    },
+    "Check Validation": {
+      "main": [
+        [{ "node": "Prepare Version Metadata", "type": "main", "index": 0 }],
+        [{ "node": "Validation Failed Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Version Metadata": {
+      "main": [[{ "node": "Store New Version", "type": "main", "index": 0 }]]
+    },
+    "Store New Version": {
+      "main": [[{ "node": "Canary Test", "type": "main", "index": 0 }]]
+    },
+    "Canary Test": {
+      "main": [[{ "node": "Evaluate Canary", "type": "main", "index": 0 }]]
+    },
+    "Evaluate Canary": {
+      "main": [
+        [{ "node": "Promote to Production", "type": "main", "index": 0 }],
+        [{ "node": "Log Canary Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Promote to Production": {
+      "main": [[{ "node": "Log Promotion Success", "type": "main", "index": 0 }]]
+    },
+    "Log Promotion Success": {
+      "main": [[{ "node": "Improvement Success Response", "type": "main", "index": 0 }]]
+    },
+    "Log Canary Failure": {
+      "main": [[{ "node": "Canary Failed Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-30T00:00:00.000Z",
+  "versionId": "1.0"
+}
